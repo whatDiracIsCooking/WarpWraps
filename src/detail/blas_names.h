@@ -816,4 +816,64 @@ inline wwrblasStatus_t wwrblasHgemmStridedBatched_64(
 
 #endif
 
+// ────────────────────────────────────────────────────────────────────────
+// fp64 emulation: the handle's DGEMMs on the integer tensor cores
+// ────────────────────────────────────────────────────────────────────────
+//
+// wwr-authored, not a vendor name. cuBLAS 13 can run a handle's fp64 GEMMs
+// (Dgemm, DgemmStridedBatched, GemmEx at COMPUTE_64F) as fixed-point products
+// on the int8 tensor cores (the Ozaki scheme); SYRK, TRSM and the level-1/2
+// routines stay native. maxMantissaBits > 0 turns it on, eagerly (wherever
+// cuBLAS can, not only where its heuristic expects a gain), with at most that
+// many mantissa bits (53 is fp64's own); 0 or less turns it off.
+// mantissaBitsUsed, when not null, is a device int each later emulable call
+// overwrites with the bits it used, or -1 when it ran native fp64 instead
+// (too small a workspace, an unsupported shape). hipBLAS has no emulation:
+// turning it on there is WWRBLAS_STATUS_NOT_SUPPORTED, turning it off a no-op.
+
+#if defined(WWR_SELECTED_CUDA)
+
+inline wwrblasStatus_t wwrblasSetFp64Emulation(wwrblasHandle_t handle, int maxMantissaBits,
+                                               int *mantissaBitsUsed) {
+  if (maxMantissaBits <= 0) {
+    if (const auto s = ::cublasSetMathMode(handle, CUBLAS_DEFAULT_MATH);
+        s != CUBLAS_STATUS_SUCCESS) {
+      return s;
+    }
+    if (const auto s = ::cublasSetEmulationStrategy(handle, CUBLAS_EMULATION_STRATEGY_DEFAULT);
+        s != CUBLAS_STATUS_SUCCESS) {
+      return s;
+    }
+    return ::cublasSetFixedPointEmulationMantissaBitCountPointer(handle, nullptr);
+  }
+  if (const auto s = ::cublasSetEmulationStrategy(handle, CUBLAS_EMULATION_STRATEGY_EAGER);
+      s != CUBLAS_STATUS_SUCCESS) {
+    return s;
+  }
+  if (const auto s = ::cublasSetFixedPointEmulationMantissaControl(
+          handle, CUDA_EMULATION_MANTISSA_CONTROL_FIXED);
+      s != CUBLAS_STATUS_SUCCESS) {
+    return s;
+  }
+  if (const auto s = ::cublasSetFixedPointEmulationMaxMantissaBitCount(handle, maxMantissaBits);
+      s != CUBLAS_STATUS_SUCCESS) {
+    return s;
+  }
+  if (const auto s =
+          ::cublasSetFixedPointEmulationMantissaBitCountPointer(handle, mantissaBitsUsed);
+      s != CUBLAS_STATUS_SUCCESS) {
+    return s;
+  }
+  return ::cublasSetMathMode(handle, CUBLAS_FP64_EMULATED_FIXEDPOINT_MATH);
+}
+
+#else
+
+inline wwrblasStatus_t wwrblasSetFp64Emulation(wwrblasHandle_t /*handle*/, int maxMantissaBits,
+                                               int * /*mantissaBitsUsed*/) {
+  return maxMantissaBits <= 0 ? HIPBLAS_STATUS_SUCCESS : HIPBLAS_STATUS_NOT_SUPPORTED;
+}
+
+#endif
+
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)

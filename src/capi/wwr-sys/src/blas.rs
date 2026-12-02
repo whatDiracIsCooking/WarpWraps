@@ -311,6 +311,7 @@ extern "C" {
     pub fn wwr_blas_sdgmm_64(handle: wwr_blas_handle, mode: wwr_blas_side_mode, m: i64, n: i64, A: *const f32, lda: i64, x: *const f32, incx: i64, C: *mut f32, ldc: i64) -> wwr_blas_status;
     pub fn wwr_blas_sdot(handle: wwr_blas_handle, n: i32, x: *const f32, incx: i32, y: *const f32, incy: i32, result: *mut f32) -> wwr_blas_status;
     pub fn wwr_blas_sdot_64(handle: wwr_blas_handle, n: i64, x: *const f32, incx: i64, y: *const f32, incy: i64, result: *mut f32) -> wwr_blas_status;
+    pub fn wwr_blas_set_fp64_emulation(handle: wwr_blas_handle, maxMantissaBits: i32, mantissaBitsUsed: *mut i32) -> wwr_blas_status;
     pub fn wwr_blas_set_pointer_mode(handle: wwr_blas_handle, mode: wwr_blas_pointer_mode) -> wwr_blas_status;
     pub fn wwr_blas_set_stream(handle: wwr_blas_handle, streamId: wwr_stream) -> wwr_blas_status;
     pub fn wwr_blas_set_workspace(handle: wwr_blas_handle, workspace: *mut core::ffi::c_void, workspaceSizeInBytes: usize) -> wwr_blas_status;

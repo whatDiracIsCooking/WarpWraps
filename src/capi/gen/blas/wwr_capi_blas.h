@@ -297,6 +297,7 @@ wwr_blas_status wwr_blas_sdgmm(wwr_blas_handle handle, wwr_blas_side_mode mode, 
 wwr_blas_status wwr_blas_sdgmm_64(wwr_blas_handle handle, wwr_blas_side_mode mode, int64_t m, int64_t n, const float *A, int64_t lda, const float *x, int64_t incx, float *C, int64_t ldc);
 wwr_blas_status wwr_blas_sdot(wwr_blas_handle handle, int n, const float *x, int incx, const float *y, int incy, float *result);
 wwr_blas_status wwr_blas_sdot_64(wwr_blas_handle handle, int64_t n, const float *x, int64_t incx, const float *y, int64_t incy, float *result);
+wwr_blas_status wwr_blas_set_fp64_emulation(wwr_blas_handle handle, int maxMantissaBits, int *mantissaBitsUsed);
 wwr_blas_status wwr_blas_set_pointer_mode(wwr_blas_handle handle, wwr_blas_pointer_mode mode);
 wwr_blas_status wwr_blas_set_stream(wwr_blas_handle handle, wwr_stream streamId);
 wwr_blas_status wwr_blas_set_workspace(wwr_blas_handle handle, void *workspace, size_t workspaceSizeInBytes);

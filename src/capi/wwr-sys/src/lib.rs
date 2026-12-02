@@ -376,4 +376,146 @@ mod tests {
         // the product is exact in f64 whatever the summation order.
         assert_eq!(got, want);
     }
+
+    // The wwr-authored fp64 emulation entry: turn it on at 53 bits with a
+    // device int for the bits used, run a DGEMM, and check the product
+    // against a host one at fp64 accuracy and that the call was emulated
+    // (53 bits, not -1). hipBLAS has no emulation, so there it checks that
+    // turning it on is NOT_SUPPORTED and turning it off succeeds. Returns
+    // early, saying so, when the runtime sees no device.
+    #[cfg(all(feature = "blas", feature = "runtime_api"))]
+    #[test]
+    fn blas_fp64_emulation_then_dgemm() {
+        use crate::{
+            wwr_blas_create, wwr_blas_destroy, wwr_blas_dgemm, wwr_blas_handle,
+            wwr_blas_operation::WWR_BLAS_OP_N,
+            wwr_blas_set_fp64_emulation,
+            wwr_blas_status::{WWR_BLAS_STATUS_NOT_SUPPORTED, WWR_BLAS_STATUS_SUCCESS},
+            wwr_free, wwr_get_device_count, wwr_malloc, wwr_memcpy, wwr_memcpy_kind,
+            wwr_status::WWR_STATUS_SUCCESS,
+        };
+        use core::ffi::c_void;
+
+        let mut count: i32 = 0;
+        // SAFETY: &mut count is a valid out-param address.
+        let st = unsafe { wwr_get_device_count(&mut count) };
+        if st != WWR_STATUS_SUCCESS || count == 0 {
+            eprintln!("SKIPPED blas_fp64_emulation_then_dgemm: no GPU device ({st:?})");
+            return;
+        }
+
+        const N: usize = 256;
+        // Entries spread over 2^-12..1 in magnitude, so the product is not
+        // exact in a few bits and an emulation short of 53 would show.
+        let entry = |i: usize, salt: usize| {
+            let u = ((i * 2_654_435_761 + salt) % 1_000_003) as f64 / 1_000_003.0 - 0.5;
+            u * f64::powi(2.0, -(((i * 7 + salt) % 13) as i32))
+        };
+        let a: Vec<f64> = (0..N * N).map(|i| entry(i, 1)).collect();
+        let b: Vec<f64> = (0..N * N).map(|i| entry(i, 2)).collect();
+        let mut want = vec![0.0f64; N * N];
+        for j in 0..N {
+            for k in 0..N {
+                let bkj = b[k + j * N];
+                for i in 0..N {
+                    want[i + j * N] += a[i + k * N] * bkj;
+                }
+            }
+        }
+
+        let bytes = N * N * core::mem::size_of::<f64>();
+        let mut got = vec![0.0f64; N * N];
+        let mut bits_used: i32 = -7;
+        // SAFETY: every pointer handed to the extern "C" calls is either a
+        // device allocation of the stated size made just above it, or a host
+        // value of exactly the copied size; each is freed once, after the
+        // synchronous device-to-host copies have drained the GEMM on the
+        // default stream.
+        unsafe {
+            let mut handle: wwr_blas_handle = core::ptr::null_mut();
+            assert_eq!(wwr_blas_create(&mut handle), WWR_BLAS_STATUS_SUCCESS);
+            let mut d_bits: *mut c_void = core::ptr::null_mut();
+            assert_eq!(wwr_malloc(&mut d_bits, 4), WWR_STATUS_SUCCESS);
+            let h2d = wwr_memcpy_kind::WWR_MEMCPY_HOST_TO_DEVICE;
+            let d2h = wwr_memcpy_kind::WWR_MEMCPY_DEVICE_TO_HOST;
+            assert_eq!(
+                wwr_memcpy(d_bits, (&raw const bits_used).cast(), 4, h2d),
+                WWR_STATUS_SUCCESS
+            );
+            let on = wwr_blas_set_fp64_emulation(handle, 53, d_bits.cast());
+            if on == WWR_BLAS_STATUS_NOT_SUPPORTED {
+                assert_eq!(
+                    wwr_blas_set_fp64_emulation(handle, 0, core::ptr::null_mut()),
+                    WWR_BLAS_STATUS_SUCCESS
+                );
+                assert_eq!(wwr_blas_destroy(handle), WWR_BLAS_STATUS_SUCCESS);
+                assert_eq!(wwr_free(d_bits), WWR_STATUS_SUCCESS);
+                eprintln!("SKIPPED blas_fp64_emulation_then_dgemm: the backend has no emulation");
+                return;
+            }
+            assert_eq!(on, WWR_BLAS_STATUS_SUCCESS);
+
+            let mut d_a: *mut c_void = core::ptr::null_mut();
+            let mut d_b: *mut c_void = core::ptr::null_mut();
+            let mut d_c: *mut c_void = core::ptr::null_mut();
+            assert_eq!(wwr_malloc(&mut d_a, bytes), WWR_STATUS_SUCCESS);
+            assert_eq!(wwr_malloc(&mut d_b, bytes), WWR_STATUS_SUCCESS);
+            assert_eq!(wwr_malloc(&mut d_c, bytes), WWR_STATUS_SUCCESS);
+            assert_eq!(
+                wwr_memcpy(d_a, a.as_ptr().cast(), bytes, h2d),
+                WWR_STATUS_SUCCESS
+            );
+            assert_eq!(
+                wwr_memcpy(d_b, b.as_ptr().cast(), bytes, h2d),
+                WWR_STATUS_SUCCESS
+            );
+            let (alpha, beta) = (1.0f64, 0.0f64);
+            let n = N as i32;
+            assert_eq!(
+                wwr_blas_dgemm(
+                    handle,
+                    WWR_BLAS_OP_N,
+                    WWR_BLAS_OP_N,
+                    n,
+                    n,
+                    n,
+                    &alpha,
+                    d_a.cast(),
+                    n,
+                    d_b.cast(),
+                    n,
+                    &beta,
+                    d_c.cast(),
+                    n,
+                ),
+                WWR_BLAS_STATUS_SUCCESS
+            );
+            assert_eq!(
+                wwr_memcpy(got.as_mut_ptr().cast(), d_c, bytes, d2h),
+                WWR_STATUS_SUCCESS
+            );
+            assert_eq!(
+                wwr_memcpy((&raw mut bits_used).cast(), d_bits, 4, d2h),
+                WWR_STATUS_SUCCESS
+            );
+            assert_eq!(
+                wwr_blas_set_fp64_emulation(handle, 0, core::ptr::null_mut()),
+                WWR_BLAS_STATUS_SUCCESS
+            );
+            assert_eq!(wwr_blas_destroy(handle), WWR_BLAS_STATUS_SUCCESS);
+            for p in [d_c, d_b, d_a, d_bits] {
+                assert_eq!(wwr_free(p), WWR_STATUS_SUCCESS);
+            }
+        }
+        assert_eq!(bits_used, 53, "the DGEMM was emulated at 53 bits");
+        let scale = want.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        let err = got
+            .iter()
+            .zip(&want)
+            .fold(0.0f64, |m, (g, w)| m.max((g - w).abs()));
+        // fp64 accuracy: a native DGEMM of inner dimension 256 errs by a few
+        // 1e-16 of the scale; 1e-13 leaves room for the emulation's rounding
+        // and stays four orders under a 40-bit emulation's.
+        assert!(err <= 1e-13 * scale, "error {err:e} of scale {scale:e}");
+    }
 }
