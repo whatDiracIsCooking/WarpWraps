@@ -1063,6 +1063,10 @@ wwr_blas_status wwr_blas_sdot_64(wwr_blas_handle handle, int64_t n, const float 
   return _from_status(_fwd(wwr::wwrblasSdot_64, handle, n, x, incx, y, incy, result));
 }
 
+wwr_blas_status wwr_blas_set_fp64_emulation(wwr_blas_handle handle, int maxMantissaBits, int *mantissaBitsUsed) {
+  return _from_status(_fwd(wwr::wwrblasSetFp64Emulation, handle, maxMantissaBits, mantissaBitsUsed));
+}
+
 wwr_blas_status wwr_blas_set_pointer_mode(wwr_blas_handle handle, wwr_blas_pointer_mode mode) {
   return _from_status(_fwd(wwr::wwrblasSetPointerMode, handle, _to_pointer_mode(mode)));
 }

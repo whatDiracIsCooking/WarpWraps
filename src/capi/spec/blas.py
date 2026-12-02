@@ -41,9 +41,11 @@ HALF_POD = {"capi": "wwr_half", "wwr": "wwr::wwrHalf",
             "fields": [("uint16_t", "bits")]}
 
 # Opaque handles -> void*. The two the surface names: the library handle and the
-# stream a SetStream/GetStream passes.
+# stream a SetStream/GetStream passes. The neutral wwrblasHandle_t is listed too:
+# the hand-written wwrblasSetFp64Emulation takes it, and its parsed signature is
+# classified against this registry (no vendor manifest decl).
 HANDLES = [
-    Handle(vendor_types=("cublasHandle_t", "hipblasHandle_t"),
+    Handle(vendor_types=("cublasHandle_t", "hipblasHandle_t", "wwrblasHandle_t"),
            capi_type="wwr_blas_handle"),
     Handle(vendor_types=("cudaStream_t", "hipStream_t"),
            capi_type="wwr_stream"),
@@ -66,7 +68,9 @@ POINTEE_PODS = [
 # frozen ABI contract; the raw backend value (which DIFFERS per backend -- OP_N
 # is 0 on cuBLAS, 111 on hipBLAS) never crosses the boundary.
 STATUS = ValueEnum(
-    vendor_types=("cublasStatus_t", "hipblasStatus_t"),
+    # The neutral wwrblasStatus_t is listed too, for wwrblasSetFp64Emulation's
+    # return, as the handle above.
+    vendor_types=("cublasStatus_t", "hipblasStatus_t", "wwrblasStatus_t"),
     capi_type="wwr_blas_status",
     wwr_type="wwrblasStatus_t",
     fallback="WWR_BLAS_STATUS_UNKNOWN",
